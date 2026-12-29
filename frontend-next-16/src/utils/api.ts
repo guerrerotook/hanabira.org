@@ -260,9 +260,11 @@ export const getTokens = async (
     } catch (err: unknown) {
       // 401 is expected for unauthenticated users - suppress noise in logs
       const msg = err instanceof Error ? err.message : String(err);
-      if (!msg.includes('401')) {
-        console.error('Error fetching tokens:', err);
+      if (msg.includes('401')) {
+        setTokens({ idToken: '', accessToken: '' });
+        return;
       }
+      console.error('Error fetching tokens:', err);
       throw err;
     }
   };

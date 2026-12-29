@@ -20,7 +20,7 @@ from youtube_transcript_api.formatters import SRTFormatter
 from youtube_transcript_api.proxies import GenericProxyConfig
 
 
-from auth import token_required  # attaches the static local user (no auth)
+from auth import token_required
 from modules.subtitle_quota import init_subtitle_quota_manager
 from modules.subtitle_segmentation_quota import (
     init_subtitle_segmentation_quota_manager,
@@ -1839,6 +1839,10 @@ data_export_module.register_routes(app)
 from modules import account_deletion
 
 account_deletion.register_routes(app)
+
+from modules import accounts
+
+accounts.register_routes(app)
 
 from modules.flashcards import FlashcardModule
 

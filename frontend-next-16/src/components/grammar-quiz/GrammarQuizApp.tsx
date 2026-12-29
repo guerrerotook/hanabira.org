@@ -267,7 +267,7 @@ const GrammarQuizBody: React.FC<{ config: GrammarQuizConfig }> = ({ config }) =>
     const timer = setTimeout(() => {
       lastPushedRef.current = payload;
       makeAuthenticatedRequest("POST", "/f-api/v1/quiz-progress", tokens.idToken, {
-        userId: user.sub || "",
+        userId: user?.sub || "",
         quizId: config.quizId,
         data: { completed, bookmarks, accuracy },
       }).catch((err) => console.error("Quiz progress sync failed:", err));

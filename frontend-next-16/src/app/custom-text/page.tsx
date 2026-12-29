@@ -100,7 +100,7 @@ const ArticlesLibrary = () => {
   }, []);
 
   useEffect(() => {
-    setNewText((prev) => ({ ...prev, userId: user.sub || "" }));
+    setNewText((prev) => ({ ...prev, userId: user?.sub || "" }));
     getTokens(setTokens);
   }, [user]);
 

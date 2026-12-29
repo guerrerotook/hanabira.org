@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import Link from 'next/link';
 import { useUser } from '@/lib/localUser';
 import { getTokens } from '@/utils/api';
 
@@ -26,10 +27,32 @@ interface Tokens {
 }
 
 export default function ExtensionConnectPage() {
-  const { user } = useUser();
+  const { user, isLoading } = useUser();
   const [tokens, setTokens] = useState<Tokens>({ idToken: '', accessToken: '' });
   const [status, setStatus] = useState<'loading' | 'ready' | 'sent' | 'error'>('loading');
   const [errorMsg, setErrorMsg] = useState('');
+
+  if (!isLoading && !user) {
+    return (
+      <div className="min-h-screen bg-gray-50 dark:bg-[#2e3440] flex items-center justify-center p-4">
+        <div className="max-w-md w-full bg-white dark:bg-[#3b4252] rounded-2xl shadow-lg p-8 text-center">
+          <h1 className="text-xl font-bold text-gray-900 dark:text-[#eceff4] mb-2">Sign in to connect</h1>
+          <p className="text-gray-500 dark:text-[#81a1c1] mb-5">Connect the extension to your Hanabira account.</p>
+          <Link href="/login?returnTo=%2Fextension-connect" className="inline-block px-6 py-2 bg-[#5e81ac] text-white rounded-lg hover:bg-[#4c6d96]">
+            Sign in
+          </Link>
+        </div>
+      </div>
+    );
+  }
+
+  if (isLoading) {
+    return (
+      <div className="min-h-screen bg-gray-50 dark:bg-[#2e3440] flex items-center justify-center p-4">
+        <p className="text-gray-500 dark:text-[#81a1c1]">Checking your account…</p>
+      </div>
+    );
+  }
 
   useEffect(() => {
     getTokens(setTokens)

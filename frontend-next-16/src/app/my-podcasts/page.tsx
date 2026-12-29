@@ -326,7 +326,7 @@ const Home = () => {
 
   // 1) When the user is available, set userId & fetch tokens
   useEffect(() => {
-    setNewVideo((prev) => ({ ...prev, userId: user.sub }));
+    setNewVideo((prev) => ({ ...prev, userId: user?.sub ?? "" }));
     getTokens(setTokens);
   }, [user]);
 

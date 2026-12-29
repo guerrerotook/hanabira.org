@@ -1070,7 +1070,7 @@ const YouTubeComponent: React.FC<YouTubeComponentProps> = ({
         url: videoUrl,
         customTitle: meta?.title || 'Untitled Video',
         customDescription: meta?.author || '',
-        userId: user.sub,
+        userId: user?.sub ?? "",
         p_tag: 'youtube',
         s_tag: 'video',
         lang: langCode,
@@ -1559,7 +1559,7 @@ const YouTubeComponent: React.FC<YouTubeComponentProps> = ({
     // Video time, not subtitle time: the cue plus the learner's timing offset
     const startAt = cue ? cue.offset + subOffset : (playerRef.current?.getCurrentTime?.() || 0);
     const payload = {
-      userId: user.sub, // required by backend; actual userId resolved from token
+      userId: user?.sub ?? "", // actual userId is resolved from the token
       difficulty: 'unknown',
       p_tag: 'sentence_mining',
       s_tag: 'youtube',
@@ -1606,7 +1606,7 @@ const YouTubeComponent: React.FC<YouTubeComponentProps> = ({
               actionLabel: 'Undo',
               onAction: () => {
                 makeAuthenticatedRequest('DELETE', '/f-api/v1/text-parser-words', tokens.idToken, {
-                  id: createdId, userId: user.sub, collectionName: 'vocabulary', p_tag: 'sentence_mining', s_tag: 'youtube',
+                  id: createdId, userId: user?.sub ?? "", collectionName: 'vocabulary', p_tag: 'sentence_mining', s_tag: 'youtube',
                 })
                   .then(() => {
                     useParserStore.getState().bumpSessionMined(-1);

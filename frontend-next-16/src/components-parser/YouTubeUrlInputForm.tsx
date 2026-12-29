@@ -96,7 +96,7 @@ const YouTubeUrlInputForm: React.FC<YouTubeUrlInputFormProps> = ({ inputUrl, set
         url: effectiveInputUrl,
         customTitle: videoMetadata.title || 'Untitled Video',
         customDescription: videoMetadata.author || '',
-        userId: user.sub,
+        userId: user?.sub ?? "",
         p_tag: 'youtube',
         s_tag: 'video',
         lang: langCode,

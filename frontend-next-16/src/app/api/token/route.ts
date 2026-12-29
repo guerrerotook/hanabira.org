@@ -1,15 +1,40 @@
-import { NextResponse } from 'next/server';
+import { NextRequest, NextResponse } from 'next/server';
 
 export const dynamic = 'force-dynamic';
 
-// Self-hosted build: there is no login. The backends ignore the Authorization
-// header and always act as the single local user. This returns a fixed,
-// unsigned JWT-shaped placeholder so the existing fetch helpers keep working:
-// several of them read the token's `sub` to scope device-local caches, so it
-// carries the local user's id. It has no `exp`, so nothing tries to renew it.
-const b64url = (obj: object) => Buffer.from(JSON.stringify(obj)).toString('base64url');
-const LOCAL_TOKEN = `${b64url({ alg: 'none', typ: 'JWT' })}.${b64url({ sub: 'testUserId' })}.local`;
+export async function GET(request: NextRequest) {
+  const flaskHost = process.env.FLASK_HOST || 'localhost';
+  const cookie = request.headers.get('cookie');
 
-export async function GET() {
-  return NextResponse.json({ idToken: LOCAL_TOKEN, accessToken: LOCAL_TOKEN });
+  try {
+    const upstream = await fetch(`http://${flaskHost}:5100/f-api/v1/auth/session`, {
+      headers: cookie ? { cookie } : {},
+      cache: 'no-store',
+      redirect: 'manual',
+    });
+    const responseHeaders = new Headers({ 'Cache-Control': 'no-store' });
+    for (const setCookie of upstream.headers.getSetCookie()) {
+      responseHeaders.append('Set-Cookie', setCookie);
+    }
+    const data = await upstream.json().catch(() => ({}));
+    if (!upstream.ok) {
+      return NextResponse.json(data, { status: upstream.status, headers: responseHeaders });
+    }
+    if (typeof data.token !== 'string' || typeof data.user?.sub !== 'string') {
+      return NextResponse.json({ error: 'Invalid session response from authentication service.' }, {
+        status: 502,
+        headers: responseHeaders,
+      });
+    }
+    return NextResponse.json({
+      user: data.user,
+      idToken: data.token,
+      accessToken: data.token,
+    }, { headers: responseHeaders });
+  } catch {
+    return NextResponse.json({ error: 'Authentication service is unavailable.' }, {
+      status: 503,
+      headers: { 'Cache-Control': 'no-store' },
+    });
+  }
 }

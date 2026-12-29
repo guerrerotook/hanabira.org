@@ -307,7 +307,7 @@ export default function NotificationSettingsClient() {
             <p className="px-4 py-3 sm:px-6 text-xs text-gray-500 dark:text-[#81a1c1]">
               Email would go to{" "}
               <span className="font-medium text-gray-700 dark:text-[#d8dee9]">
-                {prefs.email || user.email || "no address set"}
+                {prefs.email || user?.email || "no address set"}
               </span>
               . Every message has a one-click unsubscribe.
             </p>
