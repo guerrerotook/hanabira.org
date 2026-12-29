@@ -17,6 +17,7 @@ from flask import Flask
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import auth  # noqa: E402
+import modules.accounts as accounts  # noqa: E402
 import modules.account_deletion as ad  # noqa: E402
 
 USER = "user|learner-1"
@@ -30,6 +31,8 @@ def fresh_db(monkeypatch):
     """Swap the module's Mongo clients for one in-memory server."""
     mock_client = mongomock.MongoClient()
     monkeypatch.setattr(ad, "client", mock_client)
+    monkeypatch.setattr(accounts, "client", mock_client)
+    monkeypatch.setattr(accounts, "_indexed_client", None)
     return mock_client
 
 
@@ -53,9 +56,9 @@ def as_user(app, monkeypatch):
     identities = {}
     monkeypatch.setattr(auth, "resolve_user", lambda token: identities[token])
 
-    def _client(sub=USER, email="learner@example.com"):
+    def _client(sub=USER, email="learner@example.com", verified=True):
         token = f"token::{sub}"
-        identities[token] = {"sub": sub, "email": email, "email_verified": True}
+        identities[token] = {"sub": sub, "email": email, "email_verified": verified}
         client = app.test_client()
         client.environ_base["HTTP_AUTHORIZATION"] = f"Bearer {token}"
         return client
@@ -120,6 +123,28 @@ class TestIsolation:
         assert fresh_db["library"]["reading_word_lists"].count_documents({}) == 1
         assert fresh_db["zenRelationshipsAutomated"]["tanoswords"].count_documents({}) == 1
         assert fresh_db["flaskFlashcardDB"]["landing_events"].count_documents({}) == 1
+
+    def test_local_identity_and_sessions_are_deleted(self, as_user, fresh_db):
+        fresh_db["auth_db"]["accounts"].insert_one({"_id": USER, "email": "learner@example.com"})
+        fresh_db["auth_db"]["sessions"].insert_one({"_id": "session-1", "userId": USER})
+        fresh_db["auth_db"]["password_resets"].insert_one({"_id": "reset-1", "userId": USER})
+
+        response = delete(as_user(USER))
+
+        assert response.status_code == 200
+        assert response.json["authIdentityDeleted"] is True
+        assert fresh_db["auth_db"]["accounts"].count_documents({"_id": USER}) == 0
+        assert fresh_db["auth_db"]["sessions"].count_documents({"userId": USER}) == 0
+        assert fresh_db["auth_db"]["password_resets"].count_documents({"userId": USER}) == 0
+
+    def test_unverified_email_is_not_used_for_cleanup(self, as_user, fresh_db, monkeypatch):
+        called = []
+        monkeypatch.setattr(ad, "_delete_waitlist_email", lambda email, report: called.append(email))
+        client = as_user(USER, email="unverified@example.com", verified=False)
+        response = delete(client)
+
+        assert response.status_code == 200
+        assert called == [""]
 
     def test_a_hostile_sub_never_reaches_mongo(self, fresh_db):
         """A non-string sub would turn {"userId": sub} into an operator query
@@ -404,6 +429,7 @@ class TestReporting:
         res = delete(as_user(USER))
 
         assert res.status_code == 200
+        assert res.get_json()["success"] is False
         assert "forum-content" in res.get_json()["partialFailures"]
         assert fresh_db["login_db"]["logins"].count_documents({"userId": USER}) == 0
         assert fresh_db["flaskFlashcardDB"]["words"].count_documents({"userId": USER}) == 0

@@ -184,7 +184,6 @@ export const pickBestToken = (t: Tokens): string => t.idToken || t.accessToken |
  * mounting simultaneously share a single network request.
  *
  * @param setTokens - React state setter function to update tokens
- * @throws An error if the request fails
  */
 let _tokenCache: Tokens | null = null;
 let _tokenCacheTime = 0;
@@ -260,10 +259,12 @@ export const getTokens = async (
     } catch (err: unknown) {
       // 401 is expected for unauthenticated users - suppress noise in logs
       const msg = err instanceof Error ? err.message : String(err);
-      if (!msg.includes('401')) {
-        console.error('Error fetching tokens:', err);
+      if (msg.includes('401')) {
+        setTokens({ idToken: '', accessToken: '' });
+        return;
       }
-      throw err;
+      console.error('Error fetching tokens:', err);
+      setTokens({ idToken: '', accessToken: '' });
     }
   };
 

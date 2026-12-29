@@ -53,6 +53,7 @@ from pymongo import MongoClient
 from pymongo.errors import PyMongoError
 
 from auth import token_required
+from modules import accounts as local_accounts
 
 logger = logging.getLogger(__name__)
 
@@ -783,7 +784,7 @@ def register_routes(app):
             "areas": areas,
             "totalRecords": total,
             "warnings": warnings,
-            "deletesLoginIdentity": False,
+            "deletesLoginIdentity": local_accounts._coll("accounts").find_one({"_id": sub}) is not None,
             "confirmationPhrase": CONFIRMATION_PHRASE,
         }), 200
 
@@ -811,20 +812,41 @@ def register_routes(app):
                 "confirmationPhrase": CONFIRMATION_PHRASE,
             }), 400
 
-        email = (payload.get("email") or "").strip().lower()
+        email = (
+            (payload.get("email") or "").strip().lower()
+            if payload.get("email_verified") is True
+            else ""
+        )
 
         logger.warning(f"[DELETE] account deletion starting for {_masked(sub)}")
 
         report = {"deleted": {}, "anonymized": {}, "errors": [], "skipped": []}
+        def revoke_local_sessions():
+            local_accounts._coll("accounts").update_one(
+                {"_id": sub}, {"$inc": {"tokenVersion": 1}}
+            )
+            sessions = local_accounts._coll("sessions").delete_many({"userId": sub})
+            resets = local_accounts._coll("password_resets").delete_many({"userId": sub})
+            if sessions.deleted_count:
+                report["deleted"]["auth_db.sessions"] = sessions.deleted_count
+            if resets.deleted_count:
+                report["deleted"]["auth_db.password_resets"] = resets.deleted_count
 
-        # Order matters: entitlements and identity-bearing rows first, so a
-        # failure part-way through never leaves an account that still has access
-        # while its data is gone. Every step is independently re-runnable.
+        def delete_local_identity():
+            result = local_accounts._coll("accounts").delete_one({"_id": sub})
+            if result.deleted_count:
+                report["deleted"]["auth_db.accounts"] = result.deleted_count
+            else:
+                report["skipped"].append("auth_db.accounts:not-found")
+
+        # Revoke sessions first so a partial erasure never leaves an account
+        # with access to data already removed. Delete the login identity last.
         #
         # Steps are isolated from each other: one unexpected failure must not
         # stop the remaining ones, because a half-erased account is the worst
         # outcome available. What broke is reported back rather than swallowed.
         steps = [
+            ("auth-sessions", revoke_local_sessions),
             ("money-records", lambda: _pseudonymize_money_records(sub, report)),
             ("forum-content", lambda: _scrub_forum_content(sub, report)),
             ("moderation-reports", lambda: _scrub_moderation_reports(sub, report)),
@@ -835,6 +857,7 @@ def register_routes(app):
             ("user-collections", lambda: _delete_manifest(sub, report)),
             ("waitlist-email", lambda: _delete_waitlist_email(email, report)),
             ("llm-usage-logs", lambda: _purge_llm_usage(sub, email, report)),
+            ("auth-identity", delete_local_identity),
         ]
         for label, step in steps:
             try:
@@ -852,11 +875,13 @@ def register_routes(app):
             f"{len(report['errors'])} error(s)"
         )
 
+        identity_deleted = "auth_db.accounts" in report["deleted"]
+        success = not report["errors"]
         return jsonify({
-            "success": True,
+            "success": success,
             "documentsDeleted": sum(report["deleted"].values()),
             "documentsAnonymized": sum(report["anonymized"].values()),
-            "authIdentityDeleted": False,
+            "authIdentityDeleted": identity_deleted,
             "partialFailures": report["errors"],
             "skipped": report["skipped"],
             "detail": report["deleted"],

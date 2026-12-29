@@ -8,6 +8,7 @@ import { useUser } from "@/lib/localUser";
 import { makeAuthenticatedRequest, getTokens } from "@/utils/api";
 
 import UserDisplay from "@/components/UserDisplay";
+import AccountActions from "@/components/auth/AccountActions";
 import DueBadge from "@/components/DueBadge";
 import StreakChip from "@/components/StreakChip";
 import { StreakSessionEffects } from "@/components/StreakRepairBanner";
@@ -183,7 +184,11 @@ export default function Sidebar(): JSX.Element {
 
   // Fetch tokens when the user is available
   useEffect(() => {
-    getTokens(setTokens);
+    if (!user || isLoading) {
+      setTokens({ idToken: "", accessToken: "" });
+      return;
+    }
+    getTokens(setTokens).catch(() => undefined);
   }, [user]);
 
   
@@ -218,8 +223,8 @@ export default function Sidebar(): JSX.Element {
 
   // When tokens are available, notify the backend
   useEffect(() => {
-    if (tokens.idToken) {
-      notifyLogin(user.sub ?? '');
+    if (user && tokens.idToken) {
+      notifyLogin(user.sub);
     }
   }, [user, tokens.idToken, notifyLogin]);
 
@@ -303,12 +308,12 @@ export default function Sidebar(): JSX.Element {
 
             {/* User Avatar or Login Link */}
             <Link
-                href="/user-dashboard"
-                aria-label="User Dashboard"
+                href={user ? "/account" : "/login"}
+                aria-label={user ? "Your account" : "Sign in"}
                 className="flex-shrink-0 w-8 h-8 rounded-full bg-blue-500 hover:bg-blue-600 transition-colors flex items-center justify-center text-white font-bold text-xs"
-                title={hideIdentity ? 'User (identity hidden)' : (user.name || user.email || 'User')}
+                title={user ? (hideIdentity ? 'User (identity hidden)' : (user.name || user.email || 'User')) : 'Sign in'}
               >
-                {hideIdentity ? '?' : (user.name?.[0] || user.email?.[0] || 'U').toUpperCase()}
+                {user ? (hideIdentity ? '?' : (user.name?.[0] || user.email?.[0] || 'U').toUpperCase()) : '↗'}
               </Link>
 
             {/* Menu Button - Far Right */}
@@ -410,15 +415,15 @@ export default function Sidebar(): JSX.Element {
           )}
           
           {/* Compact User Info when collapsed */}
-          {collapsed && user && (
+          {collapsed && (
             <div className="hidden lg:flex flex-col items-center mt-3 w-full">
               <Link
-                href="/user-dashboard"
-                aria-label="User Dashboard"
+                href={user ? "/account" : "/login"}
+                aria-label={user ? "Your account" : "Sign in"}
                 className="w-9 h-9 rounded-full bg-blue-500 hover:bg-blue-600 transition-colors flex items-center justify-center text-white font-bold text-xs"
-                title={hideIdentity ? 'User (identity hidden)' : (user.name || 'User')}
+                title={user ? (hideIdentity ? 'User (identity hidden)' : (user.name || 'User')) : 'Sign in'}
               >
-                {hideIdentity ? '?' : (user.name?.[0] || 'U').toUpperCase()}
+                {user ? (hideIdentity ? '?' : (user.name?.[0] || 'U').toUpperCase()) : '↗'}
               </Link>
             </div>
           )}
@@ -635,6 +640,9 @@ export default function Sidebar(): JSX.Element {
         }}
       >
         <div className="space-y-2">
+            <div className="flex items-center justify-between gap-3 rounded-lg border border-gray-200 dark:border-[#4c566a] bg-white dark:bg-[#3b4252] px-3 py-2">
+              <AccountActions onNavigate={showMenu} />
+            </div>
             {/* Controls relocated from the top bar: dark mode, community, session */}
             <div className="flex items-center gap-2 pb-1">
               <button

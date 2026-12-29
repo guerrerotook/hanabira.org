@@ -16,7 +16,7 @@ import {
 } from "@heroicons/react/24/outline";
 import { CheckCircleIcon, CheckIcon, ChevronDownIcon, PlayIcon } from "@heroicons/react/20/solid";
 // Helper functions that call the backend
-import { getTokens, makeAuthenticatedRequest } from "@/utils/api";
+import { fetchTokenForPrincipal, makeAuthenticatedRequest } from "@/utils/api";
 // Local user hook
 import { useUser } from "@/lib/localUser";
 import { useToast } from "@/components/ui/ToastProvider";
@@ -180,7 +180,7 @@ async function fetchVideoMeta(videoId: string): Promise<{ title: string; author:
   }
 }
 
-const Home = () => {
+const MyPodcastsContent = () => {
   // Dark mode state
   const [darkMode, setDarkMode] = useState(false);
   const ui = darkMode ? THEME.dark : THEME.light;
@@ -202,7 +202,11 @@ const Home = () => {
     progressTag: "unknown",
   });
   const [tokens, setTokens] = useState<Tokens>({ idToken: "", accessToken: "" });
-  const { user } = useUser();
+  const { user, isLoading } = useUser();
+  const playlistStorageKey = user?.sub ? `videoPlaylists:${user.sub}` : null;
+  const loadGeneration = useRef(0);
+  const activeSubject = useRef(user?.sub);
+  activeSubject.current = user?.sub;
 
   const [filterCategory, setFilterCategory] = useState<string>("");
   const [filterProgress, setFilterProgress] = useState<string>("");
@@ -275,13 +279,16 @@ const Home = () => {
     };
   }, [urlVideoId]);
 
-  // Load playlists from backend, fallback to localStorage
+  // Keep the offline playlist cache private to its signed-in owner.
   useEffect(() => {
+    if (!playlistStorageKey) {
+      setPlaylists([]);
+      return;
+    }
     if (tokens.idToken) {
       fetchPlaylists();
     } else {
-      // Load from localStorage while waiting for auth
-      const stored = localStorage.getItem('videoPlaylists');
+      const stored = localStorage.getItem(playlistStorageKey);
       if (stored) {
         try {
           setPlaylists(asPlaylists(JSON.parse(stored)));
@@ -290,7 +297,7 @@ const Home = () => {
         }
       }
     }
-  }, [tokens.idToken]);
+  }, [tokens.idToken, playlistStorageKey]);
 
   // Fetch playlists from backend
   const fetchPlaylists = async () => {
@@ -302,11 +309,11 @@ const Home = () => {
       );
       setPlaylists(asPlaylists(data));
       // Also save to localStorage for offline access
-      localStorage.setItem('videoPlaylists', JSON.stringify(data));
+      if (playlistStorageKey) localStorage.setItem(playlistStorageKey, JSON.stringify(data));
     } catch (err) {
       console.error("Error fetching playlists:", err);
       // Fallback to localStorage if backend fails
-      const stored = localStorage.getItem('videoPlaylists');
+      const stored = playlistStorageKey ? localStorage.getItem(playlistStorageKey) : null;
       if (stored) {
         try {
           setPlaylists(asPlaylists(JSON.parse(stored)));
@@ -319,40 +326,67 @@ const Home = () => {
 
   // Save playlists to localStorage for offline access
   useEffect(() => {
-    if (playlists.length > 0 || localStorage.getItem('videoPlaylists')) {
-      localStorage.setItem('videoPlaylists', JSON.stringify(playlists));
+    if (playlistStorageKey && (playlists.length > 0 || localStorage.getItem(playlistStorageKey))) {
+      localStorage.setItem(playlistStorageKey, JSON.stringify(playlists));
     }
-  }, [playlists]);
+  }, [playlists, playlistStorageKey]);
 
-  // 1) When the user is available, set userId & fetch tokens
+  // Load the library only with a credential for the active account.
   useEffect(() => {
-    setNewVideo((prev) => ({ ...prev, userId: user.sub }));
-    getTokens(setTokens);
-  }, [user]);
-
-  // 2) Once idToken is set, fetch videos
-  useEffect(() => {
-    if (tokens.idToken) fetchCustomVideos();
-  }, [tokens.idToken]);
+    const generation = ++loadGeneration.current;
+    setNewVideo((prev) => ({ ...prev, userId: user?.sub ?? "" }));
+    setCustomVideos([]);
+    setTokens({ idToken: "", accessToken: "" });
+    setVideosLoaded(false);
+    if (!user?.sub) return;
+    let cancelled = false;
+    void (async () => {
+      try {
+        const idToken = await fetchTokenForPrincipal(user.sub);
+        if (cancelled) return;
+        setTokens({ idToken, accessToken: idToken });
+        await fetchCustomVideos(idToken, user.sub, generation);
+      } catch (err) {
+        if (!cancelled) {
+          console.error("Error loading custom videos:", err);
+          setVideosLoaded(true);
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [user?.sub]);
 
   // Reset to page 1 whenever a filter changes
   useEffect(() => {
     setCurrentPage(1);
   }, [filterCategory, filterProgress, filterPlaylist]);
 
-  const fetchCustomVideos = async () => {
+  const fetchCustomVideos = async (
+    idToken = tokens.idToken,
+    owner = user?.sub,
+    generation = loadGeneration.current
+  ) => {
+    if (!idToken || !owner) return;
     try {
       // The first read of a new library also adds its two sample videos (server-side, once).
       const data = await makeAuthenticatedRequest(
         "GET",
         "/f-api/v1/custom-videos",
-        tokens.idToken
+        idToken
       );
-      setCustomVideos(data.map(getVideoData));
+      if (generation === loadGeneration.current && activeSubject.current === owner) {
+        setCustomVideos(data.map(getVideoData));
+      }
     } catch (err) {
-      console.error("Error fetching custom videos:", err);
+      if (generation === loadGeneration.current && activeSubject.current === owner) {
+        console.error("Error fetching custom videos:", err);
+      }
     } finally {
-      setVideosLoaded(true);
+      if (generation === loadGeneration.current && activeSubject.current === owner) {
+        setVideosLoaded(true);
+      }
     }
   };
 
@@ -715,6 +749,18 @@ const Home = () => {
       </button>
     </span>
   );
+
+  if (isLoading) {
+    return <main className="min-h-screen p-8 text-center">Checking your account…</main>;
+  }
+  if (!user) {
+    return (
+      <main className="min-h-screen p-8 text-center">
+        <p className="mb-4">Sign in to view your video library.</p>
+        <Link href="/login">Sign in</Link>
+      </main>
+    );
+  }
 
   return (
     <div className={`min-h-screen ${ui.page}`}>
@@ -1285,6 +1331,11 @@ const Home = () => {
       )}
     </div>
   );
+};
+
+const Home = () => {
+  const { user } = useUser();
+  return <MyPodcastsContent key={user?.sub ?? "anonymous"} />;
 };
 
 export default Home;

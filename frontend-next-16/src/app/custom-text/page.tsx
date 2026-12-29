@@ -1,8 +1,9 @@
 "use client";
 
 import React, { useState, useEffect, useMemo } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { getTokens, makeAuthenticatedRequest } from "@/utils/api";
+import { fetchTokenForPrincipal, makeAuthenticatedRequest } from "@/utils/api";
 import { useUser } from "@/lib/localUser";
 import {
   DocumentTextIcon,
@@ -48,8 +49,8 @@ interface TextDocument {
 
 type ViewMode = 'grid' | 'list';
 
-const ArticlesLibrary = () => {
-  const { user } = useUser();
+const ArticlesLibraryContent = () => {
+  const { user, isLoading } = useUser();
   const router = useRouter();
   
   // Dark mode state
@@ -100,15 +101,31 @@ const ArticlesLibrary = () => {
   }, []);
 
   useEffect(() => {
-    setNewText((prev) => ({ ...prev, userId: user.sub || "" }));
-    getTokens(setTokens);
-  }, [user]);
-
-  useEffect(() => {
-    if (tokens.idToken && user?.sub) {
-      fetchTexts(user.sub);
-    }
-  }, [tokens, user?.sub]);
+    setNewText((prev) => ({ ...prev, userId: user?.sub || "" }));
+    setTexts([]);
+    setTokens({ idToken: "", accessToken: "" });
+    setSelectedText(null);
+    if (!user?.sub) return;
+    let cancelled = false;
+    void (async () => {
+      try {
+        const idToken = await fetchTokenForPrincipal(user.sub);
+        if (cancelled) return;
+        setTokens({ idToken, accessToken: idToken });
+        const data = await makeAuthenticatedRequest(
+          "GET",
+          `/f-api/v1/japanese-texts/${user.sub}`,
+          idToken
+        );
+        if (!cancelled) setTexts(data);
+      } catch (error) {
+        if (!cancelled) console.error("Error fetching texts:", error);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [user?.sub]);
 
   // Each text's last measured "% known" by content digest (signed in): read
   // from the stored measurements, never by re-tokenizing the texts.
@@ -198,19 +215,6 @@ const ArticlesLibrary = () => {
       window.clearInterval(intervalId);
     };
   }, [selectedText]);
-
-  const fetchTexts = async (userId: string) => {
-    try {
-      const data = await makeAuthenticatedRequest(
-        "GET",
-        `/f-api/v1/japanese-texts/${userId}`,
-        tokens.idToken
-      );
-      setTexts(data);
-    } catch (error) {
-      console.error("Error fetching texts:", error);
-    }
-  };
 
   const handleInputChange = (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) => {
     setNewText({ ...newText, [e.target.name]: e.target.value });
@@ -350,10 +354,21 @@ const ArticlesLibrary = () => {
     });
   }, [texts, searchQuery]);
 
-  // Stats
   const stats = useMemo(() => {
     return { total: texts.filter(t => t.lang !== 'ko').length };
   }, [texts]);
+
+  if (isLoading) {
+    return <main className="min-h-screen p-8 text-center">Checking your account…</main>;
+  }
+  if (!user) {
+    return (
+      <main className="min-h-screen p-8 text-center">
+        <p className="mb-4">Sign in to view your saved texts.</p>
+        <Link href="/login">Sign in</Link>
+      </main>
+    );
+  }
 
   const getLanguageLabel = (lang: string) => {
     return '日本語';
@@ -568,6 +583,11 @@ const ArticlesLibrary = () => {
       )}
     </div>
   );
+};
+
+const ArticlesLibrary = () => {
+  const { user } = useUser();
+  return <ArticlesLibraryContent key={user?.sub ?? "anonymous"} />;
 };
 
 export default ArticlesLibrary;

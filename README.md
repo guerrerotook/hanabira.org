@@ -3,7 +3,7 @@
 
 [**Hanabira.org**](https://hanabira.org) is a free, open-source Japanese learning platform that helps you prepare for JLPT N5-N1. Its tools range from text parsing and grammar explanations to YouTube immersion and SRS flashcards.
 
-This repository is the **Hanabira Community Edition**, a lean build of Hanabira for running on your own laptop or server. It is Japanese-only, has no accounts or payments, and keeps all your data on your own machine.
+This repository is the **Hanabira Community Edition**, a lean build of Hanabira for running on your own laptop or server. It is Japanese-only, has local accounts and no payments, and keeps all your data on your own machine.
 
 Tech stack: Next.js 16, React 19, Tailwind CSS, MongoDB, Express, Flask, Docker.
 
@@ -95,6 +95,16 @@ OPENAI_API_KEY=your-openai-key
 Then run `docker compose up -d` to apply the change. If you have a paid DeepL plan, also set `DEEPL_API_URL=https://api.deepl.com/v2/translate`.
 
 Git ignores `.env`, so your keys are not committed, and they are never copied into the Docker images. Do not put real keys in `.env.example` or any other file in the repository. The other optional settings (email reminders, browser push, YouTube proxy) go into the same file.
+
+### Local accounts
+
+Public registration stays disabled until an operator creates the initial administrator. After starting the services, run:
+
+```bash
+docker compose exec -it flask-dynamic-db /app/venv/bin/python -m modules.accounts
+```
+
+The command prompts for the administrator's email and password. Sign in with that account at `/login`; public registration is enabled after setup and subsequent accounts have the ordinary user role.
 
 **Upgrading from an earlier release:** API keys used to be in `config_dummy.json`. They still work there, but git tracks that file, so a commit could publish them. Move them to `.env`, then run `git checkout config_dummy.json` to restore the original file.
 

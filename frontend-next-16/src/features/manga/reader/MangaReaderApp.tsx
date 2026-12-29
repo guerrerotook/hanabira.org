@@ -31,14 +31,19 @@ function useAuthIntoStore() {
   const { user } = useUser();
   useEffect(() => {
     const set = useReader.getState().set;
-    set({ auth: { loggedIn: true, userId: user.sub ?? "", idToken: "", resolved: false } });
+    const userId = user?.sub ?? "";
+    if (!userId) {
+      set({ auth: { loggedIn: false, userId: "", idToken: "", resolved: true } });
+      return;
+    }
+    set({ auth: { loggedIn: true, userId, idToken: "", resolved: false } });
     let cancelled = false;
     fetchTokensCached()
       .then((t) => {
-        if (!cancelled) set({ auth: { loggedIn: true, userId: user.sub ?? "", idToken: pickBestToken(t) || t.idToken, resolved: true } });
+        if (!cancelled) set({ auth: { loggedIn: true, userId, idToken: pickBestToken(t) || t.idToken, resolved: true } });
       })
       .catch(() => {
-        if (!cancelled) set({ auth: { loggedIn: true, userId: user.sub ?? "", idToken: "", resolved: true } });
+        if (!cancelled) set({ auth: { loggedIn: true, userId, idToken: "", resolved: true } });
       });
     return () => {
       cancelled = true;
