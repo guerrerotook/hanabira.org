@@ -63,6 +63,8 @@ docker compose up
 
 Release images are published to GitHub Container Registry as `ghcr.io/guerrerotook/hanabira.org:ce-<version>-<service>`. Use the `docker-compose.yml` from a published release whose image build has completed. The images are built from that release's source and do not bundle the [optional data](#optional-data-for-image-builds).
 
+If the release tag differs from the Compose default version, set `HANABIRA_VERSION` in `.env` to the release tag without its leading `v` (for example, `HANABIRA_VERSION=0.0.1` for `v0.0.1`) before pulling or starting the images.
+
 After a minute or two, Hanabira is available at:
 http://localhost:8888/
 

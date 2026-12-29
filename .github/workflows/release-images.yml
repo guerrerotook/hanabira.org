@@ -25,6 +25,7 @@ jobs:
             exit 1
           fi
 
+          export HANABIRA_VERSION="${GITHUB_REF_NAME#v}"
           services=$(docker compose --env-file /dev/null --profile '*' config --format json |
             jq -ce --arg image "ghcr.io/${GITHUB_REPOSITORY,,}" --arg version "${GITHUB_REF_NAME#v}" '
               [.services | to_entries[] | select(.value.build) |
@@ -57,4 +58,6 @@ jobs:
       - name: Build and publish ${{ matrix.service }}
         env:
           SERVICE: ${{ matrix.service }}
-        run: docker compose --env-file /dev/null --profile '*' build --push "$SERVICE"
+        run: |
+          export HANABIRA_VERSION="${GITHUB_REF_NAME#v}"
+          docker compose --env-file /dev/null --profile '*' build --push "$SERVICE"
