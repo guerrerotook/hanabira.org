@@ -94,19 +94,16 @@ so the check runs again.
 
 ## For maintainers
 
-- Images are published as `coil/hanabira.org:ce-<version>-<service>`
-  (`docker-compose.yml`, `HANABIRA_VERSION`). Never push to the pre-CE tags
-  `coil/hanabira.org:<service>` (e.g. `:frontend-next`): users still on the old
-  `docker-compose.yml` (nginx on 8888, no `express-llm`) pull those, and it
-  does not run the new images.
-- To publish a release: set the new version in `docker-compose.yml` (the
+- Images are published as `ghcr.io/guerrerotook/hanabira.org:ce-<version>-<service>`.
+  The upstream Docker Hub tags are not changed.
+- To publish a release, set the new version in `docker-compose.yml` (the
   `HANABIRA_VERSION` defaults), `frontend-next-16/src/constants/appVersion.ts`
-  (shown in the app) and `frontend-next-16/package.json`, then build every image (the OCR one included) and push:
-
-  ```sh
-  docker compose --profile ocr build
-  docker compose --profile ocr push
-  ```
+  (shown in the app) and `frontend-next-16/package.json`, then publish a GitHub
+  release from that commit with the matching `v<version>` tag. The **Publish
+  release images** workflow builds and pushes every Compose image, including
+  optional OCR.
+- After the first publish, change the `hanabira.org` container package visibility
+  to **Public** in its package settings so users can pull without signing in.
 
   The images are built for linux/amd64 only.
 - Code: `backend/flask/docker-entrypoint.sh`,

@@ -1,0 +1,60 @@
+name: Publish release images
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+jobs:
+  services:
+    runs-on: ubuntu-24.04
+    outputs:
+      matrix: ${{ steps.compose.outputs.services }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - name: Read buildable services and verify image tags
+        id: compose
+        shell: bash
+        run: |
+          if [[ "$GITHUB_REF_NAME" != v?* ]]; then
+            echo "::error::Release tags must start with v followed by the Compose image version."
+            exit 1
+          fi
+
+          services=$(docker compose --env-file /dev/null --profile '*' config --format json |
+            jq -ce --arg image "ghcr.io/${GITHUB_REPOSITORY,,}" --arg version "${GITHUB_REF_NAME#v}" '
+              [.services | to_entries[] | select(.value.build) |
+                ($image + ":ce-" + $version + "-" + .key) as $expected |
+                if .value.image == $expected then .key
+                else error("Expected \($expected), got \(.value.image)")
+                end
+              ] | if length > 0 then . else error("No buildable Compose services") end
+            ')
+          printf 'services=%s\n' "$services" >> "$GITHUB_OUTPUT"
+
+  publish:
+    needs: services
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: false
+      matrix:
+        service: ${{ fromJSON(needs.services.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - name: Sign in to GitHub Container Registry
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: printf '%s' "$GHCR_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+      - name: Build and publish ${{ matrix.service }}
+        env:
+          SERVICE: ${{ matrix.service }}
+        run: docker compose --env-file /dev/null --profile '*' build --push "$SERVICE"

@@ -18,7 +18,7 @@ services:
       context: ./frontend-next-16
       additional_contexts:
         audio_tools: ./backend/audio-tools
-    image: ${HANABIRA_IMAGE:-coil/hanabira.org}:ce-${HANABIRA_VERSION:-0.10.5}-frontend-next
+    image: ${HANABIRA_IMAGE:-ghcr.io/guerrerotook/hanabira.org}:ce-${HANABIRA_VERSION:-0.10.5}-frontend-next
     ports:
       - '127.0.0.1:8888:3000'
     environment:
@@ -37,7 +37,7 @@ services:
   express-db:
     build:
       context: ./backend/express
-    image: ${HANABIRA_IMAGE:-coil/hanabira.org}:ce-${HANABIRA_VERSION:-0.10.5}-express-db
+    image: ${HANABIRA_IMAGE:-ghcr.io/guerrerotook/hanabira.org}:ce-${HANABIRA_VERSION:-0.10.5}-express-db
     environment:
       GLIBC_TUNABLES: 'glibc.pthread.rseq=0' # recommended for MongoDB
     volumes:
@@ -53,7 +53,7 @@ services:
   flask-dynamic-db:
     build:
       context: ./backend/flask
-    image: ${HANABIRA_IMAGE:-coil/hanabira.org}:ce-${HANABIRA_VERSION:-0.10.5}-flask-dynamic-db
+    image: ${HANABIRA_IMAGE:-ghcr.io/guerrerotook/hanabira.org}:ce-${HANABIRA_VERSION:-0.10.5}-flask-dynamic-db
     environment:
       GLIBC_TUNABLES: 'glibc.pthread.rseq=0' # recommended for MongoDB
       MONGO_CACHE_GB: ${MONGO_CACHE_GB:-0.25}
@@ -97,7 +97,7 @@ services:
       additional_contexts:
         jitendex_audio: ./backend/dictionary/jitendex_audio
         audio_tools: ./backend/audio-tools
-    image: ${HANABIRA_IMAGE:-coil/hanabira.org}:ce-${HANABIRA_VERSION:-0.10.5}-dictionary-db
+    image: ${HANABIRA_IMAGE:-ghcr.io/guerrerotook/hanabira.org}:ce-${HANABIRA_VERSION:-0.10.5}-dictionary-db
     environment:
       GLIBC_TUNABLES: 'glibc.pthread.rseq=0' # recommended for MongoDB
     healthcheck:
@@ -112,7 +112,7 @@ services:
   express-llm:
     build:
       context: ./backend/express-llm
-    image: ${HANABIRA_IMAGE:-coil/hanabira.org}:ce-${HANABIRA_VERSION:-0.10.5}-express-llm
+    image: ${HANABIRA_IMAGE:-ghcr.io/guerrerotook/hanabira.org}:ce-${HANABIRA_VERSION:-0.10.5}-express-llm
     environment:
       FLASK_API_URL: 'http://flask-dynamic-db:5100'
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
@@ -135,7 +135,7 @@ services:
   ichiran-main:
     build:
       context: ./backend/ichiran/image
-    image: ${HANABIRA_IMAGE:-coil/hanabira.org}:ce-${HANABIRA_VERSION:-0.10.5}-ichiran-main
+    image: ${HANABIRA_IMAGE:-ghcr.io/guerrerotook/hanabira.org}:ce-${HANABIRA_VERSION:-0.10.5}-ichiran-main
     depends_on:
       - pg
     healthcheck:
@@ -151,7 +151,7 @@ services:
   pg:
     build:
       context: ./backend/ichiran/pg
-    image: ${HANABIRA_IMAGE:-coil/hanabira.org}:ce-${HANABIRA_VERSION:-0.10.5}-pg
+    image: ${HANABIRA_IMAGE:-ghcr.io/guerrerotook/hanabira.org}:ce-${HANABIRA_VERSION:-0.10.5}-pg
     environment:
       POSTGRES_PASSWORD: 'password' # not published, only ichiran connects
       PGDATA: '/var/lib/postgresql/data/pgdata'
@@ -168,7 +168,7 @@ services:
     profiles: ['ocr']
     build:
       context: ./backend/mokuro
-    image: ${HANABIRA_IMAGE:-coil/hanabira.org}:ce-${HANABIRA_VERSION:-0.10.5}-mokuro-service
+    image: ${HANABIRA_IMAGE:-ghcr.io/guerrerotook/hanabira.org}:ce-${HANABIRA_VERSION:-0.10.5}-mokuro-service
     environment:
       OMP_NUM_THREADS: '2'
       MKL_NUM_THREADS: '2'
