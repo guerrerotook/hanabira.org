@@ -312,13 +312,13 @@ def register_routes(app):
         ip = _client_ip()
         if _attempts("register", ip, REGISTER_WINDOW) >= MAX_REGISTRATIONS_PER_IP:
             return _too_many()
+        _record("register", ip)
         body = _body()
         try:
             account = create_account(body.get("email"), body.get("password"), body.get("name"))
         except AccountError as e:
             status = 409 if "already exists" in str(e) else 400
             return _bad(str(e), status, "exists" if status == 409 else "invalid")
-        _record("register", ip)
         _coll("accounts").update_one({"_id": account["_id"]}, {"$set": {"lastLoginAt": _now()}})
         return _signed_in(account, 201)
 

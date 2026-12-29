@@ -18,7 +18,8 @@ export default function AuthForm({ mode }: { mode: AuthMode }) {
   const [submitting, setSubmitting] = useState(false);
 
   const returnTo = searchParams.get("returnTo");
-  const destination = returnTo?.startsWith("/") && !returnTo.startsWith("//") && !returnTo.includes("\\")
+  const destination = returnTo && returnTo.startsWith("/") && !returnTo.startsWith("//") &&
+    !["\\", "\t", "\r", "\n"].some((character) => returnTo.includes(character))
     ? returnTo
     : "/user-dashboard";
 

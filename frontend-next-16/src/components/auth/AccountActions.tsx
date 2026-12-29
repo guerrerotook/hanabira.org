@@ -56,9 +56,6 @@ export default function AccountActions({ onNavigate }: { onNavigate?: () => void
 
   return (
     <div className="flex min-w-0 items-center gap-3 text-sm">
-      <span className="min-w-0 truncate text-gray-600 dark:text-[#d8dee9]" title={user.email}>
-        {user.name || user.email}
-      </span>
       <button
         type="button"
         onClick={signOut}
