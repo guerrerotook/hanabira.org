@@ -184,7 +184,6 @@ export const pickBestToken = (t: Tokens): string => t.idToken || t.accessToken |
  * mounting simultaneously share a single network request.
  *
  * @param setTokens - React state setter function to update tokens
- * @throws An error if the request fails
  */
 let _tokenCache: Tokens | null = null;
 let _tokenCacheTime = 0;
@@ -265,7 +264,7 @@ export const getTokens = async (
         return;
       }
       console.error('Error fetching tokens:', err);
-      throw err;
+      setTokens({ idToken: '', accessToken: '' });
     }
   };
 

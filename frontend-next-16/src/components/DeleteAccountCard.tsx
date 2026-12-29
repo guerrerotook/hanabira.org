@@ -163,6 +163,20 @@ export default function DeleteAccountCard({
         idToken,
         { confirm: typed.trim() }
       );
+      if (result?.success !== true) {
+        setDeleting(false);
+        const failures = Array.isArray(result?.partialFailures)
+          ? result.partialFailures.filter((item: unknown) => typeof item === "string")
+          : [];
+        showToast({
+          type: "error",
+          message: "Account deletion was incomplete",
+          description: failures.length
+            ? `Some records could not be erased (${failures.join(", ")}). Your login identity may still exist. Contact support before trying again.`
+            : "Your login identity could not be confirmed as deleted. Contact support before trying again.",
+        });
+        return;
+      }
       await wipeLocalData();
       showToast({
         type: "success",

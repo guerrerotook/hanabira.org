@@ -7,19 +7,21 @@ Endpoints (all under /f-api/v1/auth):
   POST /register                 {email, password, name?} -> signed in
   POST /login                    {email, password}        -> signed in
   POST /logout                   {everywhere?}            -> cookie cleared
-  GET  /session                  the signed-in account, renewing the cookie when due
+  GET  /session                  read-only session probe
+  POST /session/renew            explicitly renew a valid session cookie
   POST /change-password          {currentPassword, newPassword}
   POST /password-reset/request   {email}            (only when SMTP is configured)
   POST /password-reset/confirm   {token, newPassword}
 
 Accounts live in auth_db.accounts, keyed by an opaque user id ("u_<hex>") that
-every other module already stores as `userId`/`user_sub`. The first account
-registered on a server is its admin (it may claim the data the single-user
-builds left behind, see modules/legacy_claim.py).
+every other module already stores as `userId`/`user_sub`. An operator creates
+the initial admin with `python -m modules.accounts`; public registration is
+disabled until then.
 
 Signing in sets the session token as an httpOnly SameSite=Lax cookie. The token
-carries the account's `tokenVersion`; changing or resetting the password, or
-"log out everywhere", bumps it and so ends every other session at once.
+carries the account's `tokenVersion` and a session id. Changing or resetting
+the password, or "log out everywhere", bumps the version; ordinary logout
+revokes only its session id.
 """
 
 import hashlib
@@ -47,9 +49,6 @@ client = MongoClient(MONGO_URI)
 AUTH_DB = "auth_db"
 
 SESSION_DAYS = max(1, int(os.environ.get("AUTH_SESSION_DAYS", "30") or 30))
-# A session older than this gets a fresh token (and cookie) on its next /session call.
-RENEW_AFTER_SECONDS = 24 * 3600
-
 PASSWORD_MIN = 8
 PASSWORD_MAX = 256
 NAME_MAX = 64
@@ -82,10 +81,14 @@ def _coll(name):
     if _indexed_client is not client:
         db = _db()
         db["accounts"].create_index("email", unique=True)
+        db["accounts"].create_index(
+            "role", unique=True, partialFilterExpression={"role": "admin"}
+        )
         db["attempts"].create_index("at", expireAfterSeconds=24 * 3600)
         db["attempts"].create_index([("kind", 1), ("key", 1), ("at", -1)])
         db["password_resets"].create_index("expiresAt", expireAfterSeconds=0)
         db["password_resets"].create_index("userId")
+        db["sessions"].create_index("expiresAt", expireAfterSeconds=0)
         _indexed_client = client
     return _db()[name]
 
@@ -130,13 +133,29 @@ def public_user(account):
         "name": name,
         "nickname": name,
         "role": account.get("role", "user"),
+        "email_verified": bool(account.get("emailVerified", False)),
     }
 
 
-def issue_token(account):
+def issue_token(account, session_id=None):
     now = int(time.time())
+    new_session = session_id is None
+    session_id = session_id or uuid.uuid4().hex
+    if new_session:
+        _coll("sessions").insert_one({
+            "_id": session_id,
+            "userId": account["userId"],
+            "createdAt": _now(),
+            "expiresAt": _now() + timedelta(days=SESSION_DAYS),
+        })
+    elif _coll("sessions").update_one(
+            {"_id": session_id, "userId": account["userId"]},
+            {"$set": {"expiresAt": _now() + timedelta(days=SESSION_DAYS)}},
+    ).matched_count != 1:
+        return None
     claims = {
         "sub": account["userId"],
+        "sid": session_id,
         "email": account["email"],
         "name": account.get("name") or "",
         "ver": int(account.get("tokenVersion", 0)),
@@ -152,11 +171,16 @@ def user_from_token(token):
     if not claims or not isinstance(claims.get("sub"), str):
         return None
     account = _coll("accounts").find_one({"_id": claims["sub"]})
-    if not account or int(account.get("tokenVersion", 0)) != claims.get("ver"):
+    session_id = claims.get("sid")
+    if (not account or int(account.get("tokenVersion", 0)) != claims.get("ver")
+            or not isinstance(session_id, str)
+            or not _coll("sessions").find_one({"_id": session_id, "userId": claims["sub"]})):
         return None
     user = public_user(account)
     user["iat"] = claims.get("iat")
     user["exp"] = claims.get("exp")
+    user["_sid"] = session_id
+    user["_ver"] = claims.get("ver")
     return user
 
 
@@ -182,8 +206,10 @@ def _clear_session_cookie(resp):
     return resp
 
 
-def _signed_in(account, status=200):
-    token = issue_token(account)
+def _signed_in(account, status=200, session_id=None):
+    token = issue_token(account, session_id)
+    if token is None:
+        return _bad("Your session has expired. Sign in again.", 401, "auth_required")
     resp = jsonify({"user": public_user(account), "token": token})
     resp.status_code = status
     return _set_session_cookie(resp, token)
@@ -223,12 +249,12 @@ def find_by_email(email):
 
 
 def create_account(email, password, name=None, role=None):
-    """Insert a new account. The first one on the server becomes admin. Raises AccountError."""
+    """Insert a new account. Public registration always creates an ordinary user."""
     email = normalize_email(email)
     validate_password(password)
     accounts = _coll("accounts")
     if role is None:
-        role = "user" if accounts.count_documents({"role": "admin"}, limit=1) else "admin"
+        role = "user"
     user_id = "u_" + uuid.uuid4().hex
     now = _now()
     account = {
@@ -246,22 +272,56 @@ def create_account(email, password, name=None, role=None):
     try:
         accounts.insert_one(account)
     except DuplicateKeyError:
-        raise AccountError("An account with this email already exists.")
+        if accounts.find_one({"email": email}):
+            raise AccountError("An account with this email already exists.")
+        raise AccountError("An administrator already exists.")
     logger.info("[AUTH] account created (%s)", role)
     return account
 
 
-def set_password(user_id, password):
-    """New password hash and a bumped tokenVersion (ends every existing session)."""
+def set_password(user_id, password, expected_version):
+    """Change password only if the account still has the version the caller read."""
     validate_password(password)
     now = _now()
-    _coll("accounts").update_one(
-        {"_id": user_id},
+    result = _coll("accounts").update_one(
+        {"_id": user_id, "tokenVersion": expected_version},
         {"$set": {"passwordHash": generate_password_hash(password), "passwordChangedAt": now, "updatedAt": now},
          "$inc": {"tokenVersion": 1}},
     )
+    if result.modified_count != 1:
+        return None
     _coll("password_resets").delete_many({"userId": user_id})
     return _coll("accounts").find_one({"_id": user_id})
+
+
+def bootstrap_admin(email, password, name=None):
+    """Create the sole initial admin; concurrent bootstrap attempts cannot both win."""
+    accounts = _coll("accounts")
+    if accounts.count_documents({"role": "admin"}, limit=1):
+        raise AccountError("An administrator already exists.")
+    if accounts.count_documents({}, limit=1):
+        raise AccountError("The database is not empty; refusing initial administrator setup.")
+    return create_account(email, password, name, role="admin")
+
+
+def _has_admin():
+    return _coll("accounts").count_documents({"role": "admin"}, limit=1) > 0
+
+
+def _run_bootstrap_cli():
+    from getpass import getpass
+
+    email = input("Administrator email: ").strip()
+    name = input("Administrator name (optional): ").strip()
+    password = getpass("Administrator password: ")
+    confirmation = getpass("Confirm password: ")
+    if password != confirmation:
+        raise SystemExit("Passwords do not match.")
+    try:
+        account = bootstrap_admin(email, password, name)
+    except AccountError as error:
+        raise SystemExit(str(error)) from error
+    print(f"Created administrator {account['email']} ({account['userId']}).")
 
 
 # ---------------------------------------------------------------------------
@@ -304,18 +364,21 @@ def _bad(message, status=400, code="invalid"):
 def register_routes(app):
     @app.route("/f-api/v1/auth/config", methods=["GET"])
     def auth_config():
-        return jsonify({"registration": True, "passwordReset": mailer.is_configured(),
+        return jsonify({"registration": _has_admin(), "passwordReset": mailer.is_configured(),
                         "passwordMinLength": PASSWORD_MIN})
 
     @app.route("/f-api/v1/auth/register", methods=["POST"])
     def auth_register():
+        if not _has_admin():
+            return _bad("An operator must create the initial administrator before registration is enabled.",
+                        503, "setup_required")
         ip = _client_ip()
         if _attempts("register", ip, REGISTER_WINDOW) >= MAX_REGISTRATIONS_PER_IP:
             return _too_many()
         _record("register", ip)
         body = _body()
         try:
-            account = create_account(body.get("email"), body.get("password"), body.get("name"))
+            account = create_account(body.get("email"), body.get("password"), body.get("name"), role="user")
         except AccountError as e:
             status = 409 if "already exists" in str(e) else 400
             return _bad(str(e), status, "exists" if status == 409 else "invalid")
@@ -348,10 +411,13 @@ def register_routes(app):
 
     @app.route("/f-api/v1/auth/logout", methods=["POST"])
     def auth_logout():
-        if _body().get("everywhere"):
-            user = resolve_user(request_token())
-            if user and user.get("sub"):
+        user = resolve_user(request_token())
+        if user and user.get("sub"):
+            if _body().get("everywhere"):
                 _coll("accounts").update_one({"_id": user["sub"]}, {"$inc": {"tokenVersion": 1}})
+                _coll("sessions").delete_many({"userId": user["sub"]})
+            elif user.get("_sid"):
+                _coll("sessions").delete_one({"_id": user["_sid"], "userId": user["sub"]})
         return _clear_session_cookie(jsonify({"ok": True}))
 
     @app.route("/f-api/v1/auth/session", methods=["GET"])
@@ -361,15 +427,21 @@ def register_routes(app):
         if not user or not user.get("sub"):
             resp = jsonify({"user": None, "error": "Not signed in", "code": "auth_required"})
             resp.status_code = 401
-            # A stale cookie would be sent (and rejected) on every request.
-            return _clear_session_cookie(resp) if request.cookies.get(SESSION_COOKIE) else resp
+            return resp
         iat = user.pop("iat", None)
         user.pop("exp", None)
-        if isinstance(iat, (int, float)) and time.time() - iat > RENEW_AFTER_SECONDS:
-            account = _coll("accounts").find_one({"_id": user["sub"]})
-            if account:
-                return _signed_in(account)
+        user.pop("_sid", None)
+        user.pop("_ver", None)
         return jsonify({"user": user, "token": token})
+
+    @app.route("/f-api/v1/auth/session/renew", methods=["POST"])
+    @token_required
+    def auth_session_renew():
+        user = g.user
+        account = _coll("accounts").find_one({"_id": user["sub"]})
+        if not account or int(account.get("tokenVersion", 0)) != user.get("_ver"):
+            return _bad("Your session has expired. Sign in again.", 401, "auth_required")
+        return _signed_in(account, session_id=user["_sid"])
 
     @app.route("/f-api/v1/auth/change-password", methods=["POST"])
     @token_required
@@ -380,9 +452,11 @@ def register_routes(app):
         if not account or not isinstance(current, str) or not check_password_hash(account["passwordHash"], current):
             return _bad("Your current password is incorrect.", 400, "invalid_credentials")
         try:
-            account = set_password(account["_id"], body.get("newPassword"))
+            account = set_password(account["_id"], body.get("newPassword"), int(account.get("tokenVersion", 0)))
         except AccountError as e:
             return _bad(str(e))
+        if not account:
+            return _bad("Your session changed. Sign in again and retry.", 409, "session_changed")
         return _signed_in(account)
 
     @app.route("/f-api/v1/auth/password-reset/request", methods=["POST"])
@@ -402,6 +476,7 @@ def register_routes(app):
             _coll("password_resets").insert_one({
                 "_id": hashlib.sha256(token.encode()).hexdigest(),
                 "userId": account["_id"],
+                "tokenVersion": int(account.get("tokenVersion", 0)),
                 "createdAt": _now(),
                 "expiresAt": _now() + RESET_TOKEN_TTL,
             })
@@ -433,8 +508,12 @@ def register_routes(app):
             validate_password(body.get("newPassword"))
         except AccountError as e:
             return _bad(str(e))
-        account = set_password(doc["userId"], body.get("newPassword"))
+        account = set_password(doc["userId"], body.get("newPassword"), int(doc.get("tokenVersion", 0)))
         if not account:
             return _bad("This reset link is invalid or has expired.", 400, "invalid_token")
         _coll("attempts").delete_many({"kind": "login-fail-email", "key": account["email"]})
         return _signed_in(account)
+
+
+if __name__ == "__main__":
+    _run_bootstrap_cli()

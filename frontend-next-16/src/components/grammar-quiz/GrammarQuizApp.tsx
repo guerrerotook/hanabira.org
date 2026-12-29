@@ -9,7 +9,7 @@ import { DndProvider } from "react-dnd";
 import { MultiBackend } from "react-dnd-multi-backend";
 import { HTML5toTouch } from "rdndmb-html5-to-touch";
 import { useUser } from "@/lib/localUser";
-import { getTokens, makeAuthenticatedRequest } from "@/utils/api";
+import { fetchTokenForPrincipal, makeAuthenticatedRequest } from "@/utils/api";
 import { useToast } from "@/components/ui/ToastProvider";
 import {
   ArrowLeftIcon,
@@ -87,12 +87,14 @@ export interface GrammarQuizConfig {
 }
 
 const GrammarQuizBody: React.FC<{ config: GrammarQuizConfig }> = ({ config }) => {
-  const ns = config.storageNs;
+  const { user } = useUser();
+  const ns = user?.sub
+    ? `${config.storageNs ?? "grammar-quiz"}:user:${user.sub}`
+    : config.storageNs;
   const { compactLobby = false, flag: lang } = useQuizLang();
   // The learner's grammar deck in this language: point dots, the due count,
   // and the add-only review control all read this one request.
   const grammar = useGrammarStatus(lang);
-  const { user } = useUser();
   const { showToast } = useToast();
   const { showFurigana, setShowFurigana } = useFurigana();
   const [tokens, setTokens] = useState<{ idToken: string; accessToken: string }>({
@@ -101,8 +103,18 @@ const GrammarQuizBody: React.FC<{ config: GrammarQuizConfig }> = ({ config }) =>
   });
 
   useEffect(() => {
-    getTokens(setTokens).catch(() => {});
-  }, [user]);
+    let cancelled = false;
+    setTokens({ idToken: "", accessToken: "" });
+    if (!user?.sub) return;
+    fetchTokenForPrincipal(user.sub)
+      .then((idToken) => {
+        if (!cancelled) setTokens({ idToken, accessToken: idToken });
+      })
+      .catch((error) => console.error("Could not load quiz session:", error));
+    return () => {
+      cancelled = true;
+    };
+  }, [user?.sub]);
 
   const [level, setLevel] = useState(() => config.levels.find((l) => l.ready)?.id || config.levels[0].id);
 
@@ -218,7 +230,7 @@ const GrammarQuizBody: React.FC<{ config: GrammarQuizConfig }> = ({ config }) =>
 
   // Pull server progress once and merge it into local state
   useEffect(() => {
-    if (!tokens.idToken || !localLoaded || remoteSynced) return;
+    if (!user?.sub || !tokens.idToken || !localLoaded || remoteSynced) return;
     let cancelled = false;
     (async () => {
       try {
@@ -261,7 +273,7 @@ const GrammarQuizBody: React.FC<{ config: GrammarQuizConfig }> = ({ config }) =>
 
   // Push progress to the server (debounced) after the initial merge
   useEffect(() => {
-    if (!remoteSynced || !tokens.idToken) return;
+    if (!user?.sub || !remoteSynced || !tokens.idToken) return;
     const payload = JSON.stringify({ completed, bookmarks, accuracy });
     if (payload === lastPushedRef.current) return;
     const timer = setTimeout(() => {
@@ -795,9 +807,10 @@ const GrammarQuizBody: React.FC<{ config: GrammarQuizConfig }> = ({ config }) =>
 
 /** The whole quiz. Japanese mounts furigana. */
 export default function GrammarQuizApp({ config }: { config: GrammarQuizConfig }) {
+  const { user } = useUser();
   const quiz = (
     <QuizLangProvider value={config.explainOnMiss ? { ...config.quizLang, explainOnMiss: true } : config.quizLang}>
-      <GrammarQuizBody config={config} />
+      <GrammarQuizBody key={user?.sub ?? "anonymous"} config={config} />
     </QuizLangProvider>
   );
   return config.furigana ? <FuriganaProvider>{quiz}</FuriganaProvider> : quiz;

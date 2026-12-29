@@ -31,6 +31,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import auth  # noqa: E402
 import modules.account_deletion as ad  # noqa: E402
+import modules.accounts as local_accounts  # noqa: E402
 import modules.data_export as de  # noqa: E402
 
 USER = "user|learner-1"
@@ -162,6 +163,8 @@ class TestCoverage:
                 return self._database[name]
 
         monkeypatch.setattr(ad, "client", db)
+        monkeypatch.setattr(local_accounts, "client", db)
+        monkeypatch.setattr(local_accounts, "_indexed_client", None)
         monkeypatch.setattr(ad, "_db", lambda name: Recording(db[name]))
         monkeypatch.setattr(auth, "resolve_user", lambda token: {"sub": USER, "email": EMAIL, "email_verified": True})
         monkeypatch.setattr(ad, "_purge_llm_usage", lambda sub, email, report: None)

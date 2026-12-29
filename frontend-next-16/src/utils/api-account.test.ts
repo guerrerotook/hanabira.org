@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import axios from "axios";
-import { fetchTokenForPrincipal, invalidateTokenCache, makeAuthenticatedRequest } from "./api";
+import { fetchTokenForPrincipal, getTokens, invalidateTokenCache, makeAuthenticatedRequest } from "./api";
 
 test("identical authenticated requests deduplicate within one credential, never across accounts", async () => {
   const original = axios.defaults.adapter;
@@ -43,5 +43,22 @@ test("a cached credential for A is refreshed before requesting B's progress", as
   } finally {
     invalidateTokenCache();
     globalThis.fetch = original;
+  }
+});
+
+test("getTokens clears credentials instead of rejecting when the session probe fails", async () => {
+  const original = globalThis.fetch;
+  const originalError = console.error;
+  globalThis.fetch = async () => new Response("unavailable", { status: 503 });
+  console.error = () => {};
+  invalidateTokenCache();
+  let tokens = { idToken: "stale", accessToken: "stale" };
+  try {
+    await getTokens((value) => { tokens = typeof value === "function" ? value(tokens) : value; });
+    assert.deepEqual(tokens, { idToken: "", accessToken: "" });
+  } finally {
+    invalidateTokenCache();
+    globalThis.fetch = original;
+    console.error = originalError;
   }
 });

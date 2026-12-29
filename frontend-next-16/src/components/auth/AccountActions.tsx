@@ -3,12 +3,11 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { invalidateTokenCache } from "@/utils/api";
 import { useUser } from "@/lib/localUser";
 
 export default function AccountActions({ onNavigate }: { onNavigate?: () => void }) {
   const router = useRouter();
-  const { user, isLoading, checkSession } = useUser();
+  const { user, isLoading, clearSession } = useUser();
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
@@ -26,8 +25,7 @@ export default function AccountActions({ onNavigate }: { onNavigate?: () => void
         const data = await response.json().catch(() => ({}));
         throw new Error(typeof data.error === "string" ? data.error : "Could not sign out.");
       }
-      invalidateTokenCache();
-      await checkSession();
+      clearSession();
       onNavigate?.();
       router.replace("/");
     } catch (reason) {

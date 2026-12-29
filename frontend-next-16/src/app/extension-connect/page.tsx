@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useUser } from '@/lib/localUser';
-import { getTokens } from '@/utils/api';
+import { fetchTokenForPrincipal } from '@/utils/api';
 
 /**
  * /extension-connect
@@ -32,6 +32,29 @@ export default function ExtensionConnectPage() {
   const [status, setStatus] = useState<'loading' | 'ready' | 'sent' | 'error'>('loading');
   const [errorMsg, setErrorMsg] = useState('');
 
+  useEffect(() => {
+    if (isLoading || !user?.sub) {
+      setTokens({ idToken: '', accessToken: '' });
+      return;
+    }
+    let cancelled = false;
+    setStatus('loading');
+    fetchTokenForPrincipal(user.sub)
+      .then((idToken) => {
+        if (cancelled) return;
+        setTokens({ idToken, accessToken: idToken });
+        setStatus('ready');
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        setStatus('error');
+        setErrorMsg(err.message || 'Failed to get token');
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isLoading, user?.sub]);
+
   if (!isLoading && !user) {
     return (
       <div className="min-h-screen bg-gray-50 dark:bg-[#2e3440] flex items-center justify-center p-4">
@@ -53,15 +76,6 @@ export default function ExtensionConnectPage() {
       </div>
     );
   }
-
-  useEffect(() => {
-    getTokens(setTokens)
-      .then(() => setStatus('ready'))
-      .catch((err) => {
-        setStatus('error');
-        setErrorMsg(err.message || 'Failed to get token');
-      });
-  }, [user]);
 
   const handleConnect = () => {
     if (!tokens.idToken) {

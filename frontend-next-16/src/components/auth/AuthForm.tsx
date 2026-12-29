@@ -43,7 +43,11 @@ export default function AuthForm({ mode }: { mode: AuthMode }) {
         setError("The server did not return a signed-in account. Please try again.");
         return;
       }
-      await checkSession();
+      const sessionUser = await checkSession();
+      if (!sessionUser || sessionUser.sub !== data.user.sub) {
+        setError("Your account could not be verified. Please retry signing in.");
+        return;
+      }
       router.replace(destination);
     } catch {
       setError("Could not reach the server. Check your connection and try again.");
