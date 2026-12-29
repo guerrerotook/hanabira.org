@@ -55,13 +55,13 @@ Hanabira runs on your laptop or server with Docker and Docker Compose.
 ### Quick start: prebuilt images (recommended)
 
 ```bash
-git clone https://github.com/tristcoil/hanabira.org.git
+git clone https://github.com/guerrerotook/hanabira.org.git
 cd hanabira.org
 docker compose pull
 docker compose up
 ```
 
-The images are on Docker Hub as `coil/hanabira.org:ce-<version>-<service>`. Each release of this repository pins its own image version in `docker-compose.yml`, so the code and the images always match. The download is about 2.6 GB (4.5 GB with the optional OCR). The prebuilt images include all the audio.
+Release images are published to GitHub Container Registry as `ghcr.io/guerrerotook/hanabira.org:ce-<version>-<service>`. Use the `docker-compose.yml` from a published release whose image build has completed. The images are built from that release's source and do not bundle the [optional data](#optional-data-for-image-builds).
 
 After a minute or two, Hanabira is available at:
 http://localhost:8888/
@@ -110,7 +110,7 @@ Your data in `./user_db` is kept (see [Your data and upgrades](#your-data-and-up
 
 ### Building the images yourself
 
-If you prefer not to run prebuilt images, you can build every image from this repository. A plain `git clone` is enough: the build and the app work without any extra downloads. A few large optional data files are not in the repository; without them some features are missing (see [Optional data](#optional-data-for-self-built-images)).
+If you prefer not to run prebuilt images, you can build every image from this repository. A few large optional data files are not in the repository; without them some features are missing (see [Optional data](#optional-data-for-image-builds)).
 
 **Prerequisites**
 
@@ -123,7 +123,7 @@ If you prefer not to run prebuilt images, you can build every image from this re
 **Steps**
 
 ```bash
-git clone https://github.com/tristcoil/hanabira.org.git
+git clone https://github.com/guerrerotook/hanabira.org.git
 cd hanabira.org
 
 # Give your images a local name, so Docker Compose never pulls the prebuilt ones
@@ -136,7 +136,7 @@ docker compose build                # add --profile ocr to also build the OCR im
 docker compose up -d                # add --profile ocr to also start it
 ```
 
-`HANABIRA_IMAGE` matters: with the default name, `docker compose up` downloads the prebuilt images from Docker Hub whenever they are newer than or missing from your machine, for example after a `git pull`. With a local name, Compose always builds from your copy of the code instead. You can also skip `.env` and pass the name on the command line: `HANABIRA_IMAGE=hanabira-local docker compose up -d --build`.
+With the default image name, `docker compose pull` downloads the prebuilt images from GitHub Container Registry. Use a local name when building from your copy of the code so you do not reuse the release tags. You can also skip `.env` and pass the name on the command line: `HANABIRA_IMAGE=hanabira-local docker compose up -d --build`.
 
 To update a self-built install:
 
@@ -150,17 +150,17 @@ The first build takes about 10-20 minutes. With the full audio folders it takes 
 
 Do not delete the empty `backend/dictionary/jitendex_audio/` folder: the build expects it, even when it holds no audio.
 
-#### Optional data for self-built images
+#### Optional data for image builds
 
-Some large data files are not part of this repository. The prebuilt images contain all of them. Self-built images work without them, but the features listed here will be missing. The services start normally and return "not found" for the missing data.
+Some large data files are not part of this repository or its GitHub Container Registry images. The services start normally without them. Add the files before building locally to enable the corresponding features.
 
 | Data | Folder | Size | Without it | Where to get it |
 |---|---|---|---|---|
 | KANJIDIC2, as JSON | `backend/dictionary/kanjidic/kanjidic2.json` | 14 MB | No kanji readings and meanings in the dictionary | [EDRDG](https://www.edrdg.org/wiki/index.php/KANJIDIC_Project) |
 | KanjiVG stroke order drawings | `backend/dictionary/kvg-kanji/` | 76 MB | No stroke order | [KanjiVG](https://github.com/KanjiVG/kanjivg) |
 | Word pronunciation | `backend/dictionary/jitendex_audio/` | 2.6 GB | No recorded audio for dictionary words | Generate it with a text-to-speech tool such as [gTTS](https://github.com/pndurette/gTTS), one `v_<word>.mp3` per word |
-| Vocabulary, sentence and lesson audio | `frontend-next-16/public/audio/` | about 900 MB | No recorded audio in lessons and vocabulary lists | Included in the prebuilt images only |
-| PDF and CSV downloads | `frontend-next-16/public/downloads/` | 42 MB | Download links do not work | Included in the prebuilt images only |
+| Vocabulary, sentence and lesson audio | `frontend-next-16/public/audio/` | about 900 MB | No recorded audio in lessons and vocabulary lists | Included in the upstream Docker Hub images only |
+| PDF and CSV downloads | `frontend-next-16/public/downloads/` | 42 MB | Download links do not work | Included in the upstream Docker Hub images only |
 
 To get the two kanji datasets, run these commands in the repository folder before you build. They need `git`, `curl` and Python 3 with `venv` (on Debian/Ubuntu: `sudo apt install python3-venv`):
 
